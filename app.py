@@ -65,4 +65,65 @@ for doc in documents:
     for i, chunk in enumerate (chunks):
         chunked_documents.append({"id": f"{doc['id']}_chunk_{i}", "text": chunk})
         
-# 
+# Function to generate embeddings using openai OpenAI API
+def get_openai_emnbedding(text):
+    response = client.embeddings.create(input=text,model="text-embedding-3-small")
+    embedding = response.data[0].embedding
+    print("=== Generated embeddings... ===")
+    return embedding
+
+for doc in chunked_documents:
+    print(f"=== Generating embeddings... ===")
+    doc["embedding"] = get_openai_emnbedding(doc["text"])
+    
+# print (doc["embedding"])
+
+# Upsert documents into ChromaDB collection
+for doc in chunked_documents:
+    print(f"=== Upserting documents into ChromaDB collection ===")
+    collection.upsert(
+        ids=[doc["id"]],
+        documents=[doc["text"]],
+        embeddings=[doc["embedding"]],
+        
+    )
+    
+# Function to query documents
+def query_documents(question, n_results=2):
+    query_embedding = get_openai_emnbedding(question)
+    results = collection.query(
+        query_embeddings=[query_embedding],
+        n_results=n_results
+    )
+    # Extract the relevant chunks
+    relevant_chunks = [doc for sublist in results["documents"] for doc in sublist]
+    print  (f"=== Returning relevant chunks ===")
+    return relevant_chunks
+    
+    
+# Function to generate a response from openAI
+def generate_response(question, relevant_chunks):
+    context = "\n\n".join(relevant_chunks)
+    prompt = (f"You are an assistant for question-answering tasks. UUse the following pieces of retrieved context "
+              "to answer the question. If you don't know the answer, just say that you don't know. Use three sentences maximum and keep the answer concise.\n\nQuestion: {question}\n\nContext: {context}\n\nAnswer:")
+    response = client.chat.completions.create(
+        model="gpt-3.5-turbo",
+        messages=[
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": question},
+        ],
+    )
+    answer = response.choices[0].message
+    return answer
+
+
+# Example query
+# query_documents("tell me about AI replacing TV writes strike.")
+# Example query and response generation
+question = "Tell me about databricks."
+relevant_chunks = query_documents(question)
+answer = generate_response(question, relevant_chunks)
+
+
+print(answer)
+
